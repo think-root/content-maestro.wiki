@@ -1,0 +1,910 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>cmd: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">content-maestro/cmd/main.go (0.0%)</option>
+				
+				<option value="file1">content-maestro/internal/api/api-executor.go (57.8%)</option>
+				
+				<option value="file2">content-maestro/internal/logger/logger.go (100.0%)</option>
+				
+				<option value="file3">content-maestro/internal/repository/get_repository.go (84.6%)</option>
+				
+				<option value="file4">content-maestro/internal/repository/update_repository.go (88.2%)</option>
+				
+				<option value="file5">content-maestro/internal/schedule/collect-schedule.go (0.0%)</option>
+				
+				<option value="file6">content-maestro/internal/schedule/message-schedule.go (0.0%)</option>
+				
+				<option value="file7">content-maestro/internal/socialify/socialify.go (84.2%)</option>
+				
+				<option value="file8">content-maestro/internal/utils/copy_file.go (92.3%)</option>
+				
+				<option value="file9">content-maestro/internal/utils/create_dir.go (80.0%)</option>
+				
+				<option value="file10">content-maestro/internal/utils/remove_files.go (81.8%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">not covered</span>
+				<span class="cov8">covered</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">package main
+
+import (
+        "os"
+        "os/signal"
+        "syscall"
+
+        "github.com/joho/godotenv"
+
+        "content-maestro/internal/logger"
+        "content-maestro/internal/schedule"
+        "content-maestro/internal/utils"
+)
+
+var log = logger.NewLogger()
+
+func init() <span class="cov0" title="0">{
+        err := godotenv.Load()
+        if err != nil </span><span class="cov0" title="0">{
+                log.Error("Error loading .env file")
+        }</span>
+        <span class="cov0" title="0">log.Debug("environment loaded successfully")
+        if os.Getenv("APP_VERSION") == "" </span><span class="cov0" title="0">{
+                os.Setenv("APP_VERSION", "dev")
+        }</span>
+}
+
+func main() <span class="cov0" title="0">{
+        utils.CreateDirIfNotExist("tmp/gh_project_img")
+
+        log.Debug("content-maestro application starting...")
+        log.Debug("APP_VERSION:", os.Getenv("APP_VERSION"))
+        log.Debug("starting schedules...")
+
+        s1 := schedule.MessageCron()
+        s2 := schedule.CollectCron()
+
+        sigChan := make(chan os.Signal, 1)
+        signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+
+        sig := &lt;-sigChan
+
+        log.Debug("received signal: ", sig)
+        log.Debug("shutting down...")
+
+        s1.Stop()
+        s2.Stop()
+}</span>
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">package api
+
+import (
+        "bytes"
+        "encoding/json"
+        "fmt"
+        "io"
+        "log"
+        "mime/multipart"
+        "net/http"
+        "os"
+        "path/filepath"
+        "strings"
+        "time"
+
+        "gopkg.in/yaml.v3"
+)
+
+type APIConfig struct {
+        APIs map[string]APIEndpoint `yaml:"apis"`
+}
+
+type APIEndpoint struct {
+        URL          string            `yaml:"url"`
+        Method       string            `yaml:"method"`
+        Headers      map[string]string `yaml:"headers"`
+        AuthType     string            `yaml:"auth_type"`
+        TokenEnvVar  string            `yaml:"token_env_var"`
+        TokenHeader  string            `yaml:"token_header"`
+        ContentType  string            `yaml:"content_type"`
+        Timeout      int               `yaml:"timeout"`
+        SuccessCode  int               `yaml:"success_code"`
+        Enabled      bool              `yaml:"enabled"`
+        ResponseType string            `yaml:"response_type"`
+}
+
+type RequestConfig struct {
+        APIName     string                 `json:"api_name" yaml:"api_name"`
+        URLParams   map[string]string      `json:"url_params" yaml:"url_params"`
+        JSONBody    map[string]interface{} `json:"json_body" yaml:"json_body"`
+        FormFields  map[string]string      `json:"form_fields" yaml:"form_fields"`
+        FileFields  map[string]string      `json:"file_fields" yaml:"file_fields"`
+        RawBody     []byte                 `json:"-" yaml:"-"`
+        ExtraParams map[string]interface{} `json:"extra_params" yaml:"extra_params"`
+}
+
+type APIResponse struct {
+        Success      bool          `json:"success"`
+        StatusCode   int           `json:"status_code"`
+        Body         []byte        `json:"-"`
+        JSONResponse interface{}   `json:"response,omitempty"`
+        Error        string        `json:"error,omitempty"`
+        ResponseTime time.Duration `json:"response_time"`
+        APIName      string        `json:"api_name"`
+        Timestamp    time.Time     `json:"timestamp"`
+}
+
+var apiConfig *APIConfig
+
+func GetAPIConfigs() *APIConfig <span class="cov8" title="1">{
+        return apiConfig
+}</span>
+
+func LoadAPIConfigs(configPath string) error <span class="cov8" title="1">{
+        data, err := os.ReadFile(configPath)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("failed to read config file: %w", err)
+        }</span>
+
+        <span class="cov8" title="1">config := &amp;APIConfig{}
+        if err := yaml.Unmarshal(data, config); err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("failed to parse config file: %w", err)
+        }</span>
+
+        <span class="cov8" title="1">apiConfig = config
+        return nil</span>
+}
+
+func ExecuteRequest(reqConfig RequestConfig) (*APIResponse, error) <span class="cov8" title="1">{
+        if apiConfig == nil </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("API configuration not loaded, call LoadAPIConfigs first")
+        }</span>
+
+        <span class="cov8" title="1">apiEndpoint, exists := apiConfig.APIs[reqConfig.APIName]
+        if !exists </span><span class="cov8" title="1">{
+                return nil, fmt.Errorf("API endpoint '%s' not found in configuration", reqConfig.APIName)
+        }</span>
+
+        <span class="cov8" title="1">if !apiEndpoint.Enabled </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("API endpoint '%s' is disabled", reqConfig.APIName)
+        }</span>
+
+        <span class="cov8" title="1">startTime := time.Now()
+
+        url := apiEndpoint.URL
+        if reqConfig.URLParams != nil </span><span class="cov0" title="0">{
+                for key, value := range reqConfig.URLParams </span><span class="cov0" title="0">{
+                        url = strings.Replace(url, fmt.Sprintf("{%s}", key), value, -1)
+                }</span>
+        }
+
+        <span class="cov8" title="1">if strings.Contains(url, "{env.") </span><span class="cov0" title="0">{
+                for _, envVar := range extractEnvVarsFromString(url) </span><span class="cov0" title="0">{
+                        url = strings.Replace(url, fmt.Sprintf("{env.%s}", envVar), os.Getenv(envVar), -1)
+                }</span>
+        }
+
+        <span class="cov8" title="1">var body io.Reader
+        var contentType string
+
+        switch apiEndpoint.ContentType </span>{
+        case "json":<span class="cov8" title="1">
+                if reqConfig.JSONBody != nil </span><span class="cov8" title="1">{
+                        jsonData, err := json.Marshal(reqConfig.JSONBody)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return nil, fmt.Errorf("failed to marshal JSON body: %w", err)
+                        }</span>
+                        <span class="cov8" title="1">body = bytes.NewBuffer(jsonData)
+                        contentType = "application/json"</span>
+                } else<span class="cov0" title="0"> if reqConfig.RawBody != nil </span><span class="cov0" title="0">{
+                        body = bytes.NewBuffer(reqConfig.RawBody)
+                        contentType = "application/json"
+                }</span>
+        case "multipart":<span class="cov0" title="0">
+                bodyBuf := &amp;bytes.Buffer{}
+                writer := multipart.NewWriter(bodyBuf)
+
+                for key, value := range reqConfig.FormFields </span><span class="cov0" title="0">{
+                        if err := writer.WriteField(key, value); err != nil </span><span class="cov0" title="0">{
+                                return nil, fmt.Errorf("failed to write form field '%s': %w", key, err)
+                        }</span>
+                }
+
+                <span class="cov0" title="0">for fieldName, filePath := range reqConfig.FileFields </span><span class="cov0" title="0">{
+                        file, err := os.Open(filePath)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return nil, fmt.Errorf("failed to open file '%s': %w", filePath, err)
+                        }</span>
+                        <span class="cov0" title="0">defer file.Close()
+
+                        part, err := writer.CreateFormFile(fieldName, filepath.Base(filePath))
+                        if err != nil </span><span class="cov0" title="0">{
+                                return nil, fmt.Errorf("failed to create form file '%s': %w", fieldName, err)
+                        }</span>
+
+                        <span class="cov0" title="0">if _, err = io.Copy(part, file); err != nil </span><span class="cov0" title="0">{
+                                return nil, fmt.Errorf("failed to copy file contents: %w", err)
+                        }</span>
+                }
+
+                <span class="cov0" title="0">if err := writer.Close(); err != nil </span><span class="cov0" title="0">{
+                        return nil, fmt.Errorf("failed to close multipart writer: %w", err)
+                }</span>
+
+                <span class="cov0" title="0">body = bodyBuf
+                contentType = writer.FormDataContentType()</span>
+        }
+
+        <span class="cov8" title="1">req, err := http.NewRequest(apiEndpoint.Method, url, body)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("failed to create request: %w", err)
+        }</span>
+
+        <span class="cov8" title="1">if contentType != "" </span><span class="cov8" title="1">{
+                req.Header.Set("Content-Type", contentType)
+        }</span>
+
+        <span class="cov8" title="1">for key, value := range apiEndpoint.Headers </span><span class="cov0" title="0">{
+                if strings.Contains(value, "{env.") </span><span class="cov0" title="0">{
+                        for _, envVar := range extractEnvVarsFromString(value) </span><span class="cov0" title="0">{
+                                value = strings.Replace(value, fmt.Sprintf("{env.%s}", envVar), os.Getenv(envVar), -1)
+                        }</span>
+                }
+                <span class="cov0" title="0">req.Header.Set(key, value)</span>
+        }
+
+        <span class="cov8" title="1">switch apiEndpoint.AuthType </span>{
+        case "bearer":<span class="cov8" title="1">
+                token := os.Getenv(apiEndpoint.TokenEnvVar)
+                if token == "" </span><span class="cov0" title="0">{
+                        return nil, fmt.Errorf("bearer token not found in environment variable '%s'", apiEndpoint.TokenEnvVar)
+                }</span>
+                <span class="cov8" title="1">req.Header.Set("Authorization", "Bearer "+token)</span>
+        case "api_key":<span class="cov0" title="0">
+                token := os.Getenv(apiEndpoint.TokenEnvVar)
+                if token == "" </span><span class="cov0" title="0">{
+                        return nil, fmt.Errorf("API key not found in environment variable '%s'", apiEndpoint.TokenEnvVar)
+                }</span>
+                <span class="cov0" title="0">req.Header.Set(apiEndpoint.TokenHeader, token)</span>
+        }
+
+        <span class="cov8" title="1">timeout := time.Duration(apiEndpoint.Timeout) * time.Second
+        if timeout == 0 </span><span class="cov0" title="0">{
+                timeout = 30 * time.Second
+        }</span>
+
+        <span class="cov8" title="1">client := &amp;http.Client{Timeout: timeout}
+        resp, err := client.Do(req)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("failed to send request: %w", err)
+        }</span>
+        <span class="cov8" title="1">defer resp.Body.Close()
+
+        respBody, err := io.ReadAll(resp.Body)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("failed to read response body: %w", err)
+        }</span>
+
+        <span class="cov8" title="1">responseTime := time.Since(startTime)
+
+        success := resp.StatusCode == apiEndpoint.SuccessCode
+
+        apiResp := &amp;APIResponse{
+                Success:      success,
+                StatusCode:   resp.StatusCode,
+                Body:         respBody,
+                ResponseTime: responseTime,
+                APIName:      reqConfig.APIName,
+                Timestamp:    time.Now(),
+        }
+
+        if success &amp;&amp; apiEndpoint.ResponseType == "json" </span><span class="cov8" title="1">{
+                var jsonResponse interface{}
+                if err := json.Unmarshal(respBody, &amp;jsonResponse); err != nil </span><span class="cov0" title="0">{
+                        log.Printf("Warning: Failed to parse JSON response: %v", err)
+                }</span> else<span class="cov8" title="1"> {
+                        apiResp.JSONResponse = jsonResponse
+                }</span>
+        }
+
+        <span class="cov8" title="1">return apiResp, nil</span>
+}
+
+func extractEnvVarsFromString(input string) []string <span class="cov8" title="1">{
+        var envVars []string
+        start := 0
+
+        for start &lt; len(input) </span><span class="cov8" title="1">{
+                envStart := strings.Index(input[start:], "{env.")
+                if envStart == -1 </span><span class="cov8" title="1">{
+                        break</span>
+                }
+                <span class="cov8" title="1">envStart += start + len("{env.")
+
+                envEnd := strings.Index(input[envStart:], "}")
+                if envEnd == -1 </span><span class="cov0" title="0">{
+                        break</span>
+                }
+                <span class="cov8" title="1">envEnd += envStart
+
+                envVar := input[envStart:envEnd]
+                envVars = append(envVars, envVar)
+                start = envEnd + 1</span>
+        }
+
+        <span class="cov8" title="1">return envVars</span>
+}
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">package logger
+
+import (
+        "go.uber.org/zap"
+)
+
+func NewLogger() *zap.SugaredLogger <span class="cov8" title="1">{
+        logger, _ := zap.NewDevelopment()
+        sugar := logger.Sugar()
+        return sugar
+}</span>
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">package repository
+
+import (
+        "encoding/json"
+        "fmt"
+        "net/http"
+        "strings"
+)
+
+type repo struct {
+        ID     int    `json:"id"`
+        Posted bool   `json:"posted"`
+        URL    string `json:"url"`
+        Text   string `json:"text"`
+}
+
+type repositoryResponse struct {
+        Data struct {
+                All      int    `json:"all"`
+                Posted   int    `json:"posted"`
+                Unposted int    `json:"unposted"`
+                Items    []repo `json:"items"`
+        } `json:"data"`
+        Message string `json:"message"`
+        Status  string `json:"status"`
+}
+
+func GetRepository(limit int, posted bool) (*repositoryResponse, error) <span class="cov8" title="1">{
+        payload := strings.NewReader(fmt.Sprintf(`{
+        "limit": %d,
+        "posted": %t
+    }`, limit, posted))
+
+        req, err := http.NewRequest(http.MethodPost, getRepositoryUrl, payload)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("error creating request: %w", err)
+        }</span>
+
+        <span class="cov8" title="1">req.Header = http.Header{
+                "Accept":        {"*/*"},
+                "Connection":    {"keep-alive"},
+                "Content-Type":  {"application/json"},
+                "Authorization": {bearerToken},
+        }
+
+        resp, err := client.Do(req)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("error sending request: %w", err)
+        }</span>
+        <span class="cov8" title="1">defer resp.Body.Close()
+
+        var response repositoryResponse
+        if err := json.NewDecoder(resp.Body).Decode(&amp;response); err != nil </span><span class="cov8" title="1">{
+                return nil, fmt.Errorf("error decoding response: %w", err)
+        }</span>
+
+        <span class="cov8" title="1">return &amp;response, nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file4" style="display: none">package repository
+
+import (
+        "encoding/json"
+        "fmt"
+        "net/http"
+        "os"
+        "strings"
+        "sync"
+)
+
+type updateResponse struct {
+        Message string `json:"message"`
+        Status  string `json:"status"`
+}
+
+var (
+        client           = &amp;http.Client{}
+        updatePostedUrl  string
+        getRepositoryUrl string
+        bearerToken      string
+        once             sync.Once
+)
+
+func init() <span class="cov8" title="1">{
+        once.Do(func() </span><span class="cov8" title="1">{
+                updatePostedUrl = os.Getenv("CONTENT_ALCHEMIST_URL") + "/think-root/api/update-posted/"
+                getRepositoryUrl = os.Getenv("CONTENT_ALCHEMIST_URL") + "/think-root/api/get-repository/"
+                bearerToken = "Bearer " + os.Getenv("CONTENT_ALCHEMIST_BEARER")
+        }</span>)
+}
+
+func UpdateRepositoryPosted(url string, posted bool) (bool, error) <span class="cov8" title="1">{
+        payload := strings.NewReader(fmt.Sprintf(`{"url":"%s","posted":%t}`, url, posted))
+
+        req, err := http.NewRequest(http.MethodPatch, updatePostedUrl, payload)
+        if err != nil </span><span class="cov0" title="0">{
+                return false, fmt.Errorf("error creating request: %w", err)
+        }</span>
+
+        <span class="cov8" title="1">req.Header = http.Header{
+                "Accept":        {"*/*"},
+                "Connection":    {"keep-alive"},
+                "Content-Type":  {"application/json"},
+                "Authorization": {bearerToken},
+        }
+
+        resp, err := client.Do(req)
+        if err != nil </span><span class="cov0" title="0">{
+                return false, fmt.Errorf("error making request: %w", err)
+        }</span>
+        <span class="cov8" title="1">defer resp.Body.Close()
+
+        var response updateResponse
+        if err := json.NewDecoder(resp.Body).Decode(&amp;response); err != nil </span><span class="cov8" title="1">{
+                return false, fmt.Errorf("error decoding response: %w", err)
+        }</span>
+
+        <span class="cov8" title="1">return response.Status == "ok", nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file5" style="display: none">package schedule
+
+import (
+        "bytes"
+        "encoding/json"
+        "io"
+        "net/http"
+        "os"
+        "time"
+
+        "github.com/go-co-op/gocron"
+)
+
+type generateRequest struct {
+        MaxRepos           int    `json:"max_repos"`
+        Since              string `json:"since"`
+        SpokenLanguageCode string `json:"spoken_language_code"`
+}
+
+type generateResponse struct {
+        Status    string   `json:"status"`
+        Added     []string `json:"added"`
+        DontAdded []string `json:"dont_added"`
+}
+
+func CollectCron() *gocron.Scheduler <span class="cov0" title="0">{
+        s := gocron.NewScheduler(time.UTC)
+        s.Cron("0 13 * * 6").Do(func() </span><span class="cov0" title="0">{
+                log.Debug("Collecting posts...")
+
+                payload := generateRequest{
+                        MaxRepos:           5,
+                        Since:              "daily",
+                        SpokenLanguageCode: "en",
+                }
+
+                jsonData, err := json.Marshal(payload)
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Error("Error marshaling request: %v", err)
+                        return
+                }</span>
+
+                <span class="cov0" title="0">req, err := http.NewRequest("POST", os.Getenv("CONTENT_ALCHEMIST_URL")+"/think-root/api/auto-generate/", bytes.NewBuffer(jsonData))
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Error("Error creating request: %v", err)
+                        return
+                }</span>
+
+                <span class="cov0" title="0">req.Header.Set("Accept", "*/*")
+                req.Header.Set("Connection", "keep-alive")
+                req.Header.Set("Content-Type", "application/json")
+                req.Header.Set("Authorization", "Bearer "+os.Getenv("CONTENT_ALCHEMIST_BEARER"))
+
+                client := &amp;http.Client{}
+                resp, err := client.Do(req)
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Error("Error sending request: %v", err)
+                        return
+                }</span>
+                <span class="cov0" title="0">defer resp.Body.Close()
+
+                body, err := io.ReadAll(resp.Body)
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Error("Error reading response: %v", err)
+                        return
+                }</span>
+
+                <span class="cov0" title="0">var response generateResponse
+                if err := json.Unmarshal(body, &amp;response); err != nil </span><span class="cov0" title="0">{
+                        log.Error("Error unmarshaling response: %v", err)
+                        return
+                }</span>
+
+                <span class="cov0" title="0">if response.Status == "ok" </span><span class="cov0" title="0">{
+                        log.Debugf("Successfully collected %d new repositories", len(response.Added))
+                }</span>
+        })
+
+        <span class="cov0" title="0">s.StartAsync()
+
+        log.Debug("scheduler started successfully")
+        return s</span>
+}
+</pre>
+		
+		<pre class="file" id="file6" style="display: none">package schedule
+
+import (
+        "content-maestro/internal/api"
+        "content-maestro/internal/logger"
+        "content-maestro/internal/repository"
+        "content-maestro/internal/socialify"
+        "content-maestro/internal/utils"
+        "strings"
+        "time"
+
+        "github.com/go-co-op/gocron"
+)
+
+var log = logger.NewLogger()
+
+func MessageCron() *gocron.Scheduler <span class="cov0" title="0">{
+        s := gocron.NewScheduler(time.UTC)
+        s.Cron("12 10 * * *").Do(func() </span><span class="cov0" title="0">{
+                log.Debug("cron job started")
+
+                repo, err := repository.GetRepository(1, false)
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Error("Error getting repository: %v", err)
+                        return
+                }</span>
+
+                <span class="cov0" title="0">item := repo.Data.Items[0]
+                username_repo := strings.TrimPrefix(item.URL, "https://github.com/")
+                image_name := "./tmp/gh_project_img/image.png"
+
+                err = socialify.Socialify(username_repo)
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Error(err)
+                        err := utils.CopyFile("./assets/banner.jpg", image_name)
+                        if err != nil </span><span class="cov0" title="0">{
+                                log.Error("Failed to copy file: %v", err)
+                                return
+                        }</span>
+                }
+
+                <span class="cov0" title="0">err = api.LoadAPIConfigs("./internal/api/apis-config.yml")
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Error("Failed to load API configurations: %v", err)
+                }</span>
+
+                <span class="cov0" title="0">for apiName, endpoint := range api.GetAPIConfigs().APIs </span><span class="cov0" title="0">{ 
+                        if !endpoint.Enabled </span><span class="cov0" title="0">{
+                                continue</span>
+                        }
+
+                        <span class="cov0" title="0">var req api.RequestConfig
+
+                        commonFields := map[string]string{
+                                "text": item.Text,
+                                "url":  item.URL,
+                        }
+
+                        switch strings.ToLower(endpoint.ContentType) </span>{
+                        case "multipart":<span class="cov0" title="0">
+                                req = api.RequestConfig{
+                                        APIName:    apiName,
+                                        FormFields: commonFields,
+                                        FileFields: map[string]string{
+                                                "image": image_name,
+                                        },
+                                }</span>
+                        case "json":<span class="cov0" title="0">
+                                req = api.RequestConfig{
+                                        APIName:  apiName,
+                                        JSONBody: map[string]interface{}{"text": item.Text, "url": item.URL},
+                                }</span>
+                        default:<span class="cov0" title="0">
+                                req = api.RequestConfig{
+                                        APIName:  apiName,
+                                        JSONBody: map[string]interface{}{"text": item.Text, "url": item.URL},
+                                }</span>
+                        }
+
+                        <span class="cov0" title="0">resp, err := api.ExecuteRequest(req)
+                        if err != nil </span><span class="cov0" title="0">{
+                                log.Errorf("%s API error: %v", apiName, err)
+                        }</span> else<span class="cov0" title="0"> if resp.Success </span><span class="cov0" title="0">{
+                                log.Debugf("%s post created successfully!", apiName)
+                        }</span>
+                }
+
+                <span class="cov0" title="0">if _, err := repository.UpdateRepositoryPosted(item.URL, true); err != nil </span><span class="cov0" title="0">{
+                        log.Error("Error updating repository posted status: %v", err)
+                }</span>
+
+                <span class="cov0" title="0">err = utils.RemoveAllFilesInFolder("./tmp/gh_project_img")
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Error(err)
+                }</span>
+        })
+
+        <span class="cov0" title="0">s.StartAsync()
+
+        log.Debug("scheduler started successfully")
+        return s</span>
+}
+</pre>
+		
+		<pre class="file" id="file7" style="display: none">package socialify
+
+import (
+        "content-maestro/internal/logger"
+        "fmt"
+        "io"
+        "math/rand"
+        "net/http"
+        "os"
+        "time"
+)
+
+var log = logger.NewLogger()
+
+func Socialify(usernameRepo string) error <span class="cov8" title="1">{
+        log.Debug("Starting Socialify image parsing")
+
+        maxRetries := 3
+        retryInterval := 10 * time.Second
+
+        var lastErr error
+        for attempt := 1; attempt &lt;= maxRetries; attempt++ </span><span class="cov8" title="1">{
+                err := trySocialify(usernameRepo)
+                if err == nil </span><span class="cov8" title="1">{
+                        log.Debug("Socialify image parsing finished")
+                        return nil
+                }</span>
+
+                <span class="cov8" title="1">lastErr = err
+                if attempt &lt; maxRetries </span><span class="cov8" title="1">{
+                        log.Errorf("Attempt %d failed: %v. Retrying in %s...", attempt, err, retryInterval)
+                        time.Sleep(retryInterval)
+                }</span>
+        }
+
+        <span class="cov8" title="1">log.Debugf("All %d attempts failed. Last error: %v", maxRetries, lastErr)
+        return lastErr</span>
+}
+
+func trySocialify(usernameRepo string) error <span class="cov8" title="1">{
+        patterns := []string{"Diagonal Stripes", "Charlie Brown", "Brick Wall", "Circuit Board", "Formal Invitation", "Signal"}
+
+        rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+        randomPattern := patterns[rng.Intn(len(patterns))]
+        socialifyUrl := fmt.Sprintf("https://socialify.git.ci/%s/png?description=0&amp;font=Jost&amp;forks=1&amp;issues=1&amp;language=1&amp;name=1&amp;owner=1&amp;pattern=%s&amp;pulls=1&amp;stargazers=1&amp;theme=Light", usernameRepo, randomPattern)
+
+        response, err := http.Get(socialifyUrl)
+        if err != nil </span><span class="cov0" title="0">{
+                log.Error(err)
+                return err
+        }</span>
+        <span class="cov8" title="1">defer response.Body.Close()
+
+        if response.StatusCode != 200 </span><span class="cov8" title="1">{
+                err := fmt.Errorf("received non-OK status code: %v", response.StatusCode)
+                log.Error(err)
+                return err
+        }</span>
+
+        <span class="cov8" title="1">file, err := os.Create("./tmp/gh_project_img/image.png")
+        if err != nil </span><span class="cov0" title="0">{
+                log.Error(err)
+                return err
+        }</span>
+        <span class="cov8" title="1">defer file.Close()
+
+        _, err = io.Copy(file, response.Body)
+        if err != nil </span><span class="cov0" title="0">{
+                log.Error(err)
+                return err
+        }</span>
+
+        <span class="cov8" title="1">return nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file8" style="display: none">package utils
+
+import (
+        "content-maestro/internal/logger"
+        "io"
+        "os"
+)
+
+var log = logger.NewLogger()
+
+func CopyFile(sourceFile, targetFile string) error <span class="cov8" title="1">{
+        srcFile, err := os.Open(sourceFile)
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">defer srcFile.Close()
+
+        dstFile, err := os.Create(targetFile)
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">defer dstFile.Close()
+
+        buffer := make([]byte, 32*1024)
+        _, err = io.CopyBuffer(dstFile, srcFile, buffer)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov8" title="1">return nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file9" style="display: none">package utils
+
+import (
+        "os"
+)
+
+func CreateDirIfNotExist(dir string) <span class="cov8" title="1">{
+        if _, err := os.Stat(dir); os.IsNotExist(err) </span><span class="cov8" title="1">{
+                err = os.MkdirAll(dir, 0o755)
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Error(err)
+                }</span>
+                <span class="cov8" title="1">log.Debug("Dir created successfully!")</span>
+        }
+}
+</pre>
+		
+		<pre class="file" id="file10" style="display: none">package utils
+
+import (
+        "fmt"
+        "os"
+        "path/filepath"
+)
+
+func RemoveAllFilesInFolder(dir string) error <span class="cov8" title="1">{
+        if _, err := os.Stat(dir); os.IsNotExist(err) </span><span class="cov8" title="1">{
+                return fmt.Errorf("directory %s does not exist", dir)
+        }</span>
+
+        <span class="cov8" title="1">files, err := filepath.Glob(filepath.Join(dir, "*"))
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov8" title="1">for _, file := range files </span><span class="cov8" title="1">{
+                err = os.Remove(file)
+                if err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+        }
+
+        <span class="cov8" title="1">log.Debug("Files removed successfully!")
+        return nil</span>
+}
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>
